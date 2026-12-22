@@ -1,13 +1,18 @@
 import type ExcelJS from "exceljs";
-import type { QuestionBank } from "../types";
+import type { Question, QuestionBank } from "../types";
 
-const TEMPLATE_HEADERS = [
+export const EXCEL_TEMPLATE_HEADERS = [
   "类型",
+  "章节",
   "题目",
   "选项A",
   "选项B",
   "选项C",
   "选项D",
+  "选项E",
+  "选项F",
+  "选项G",
+  "选项H",
   "答案",
   "提示",
   "解析",
@@ -41,26 +46,58 @@ function styleWorksheet(worksheet: ExcelJS.Worksheet): void {
     row.alignment = { vertical: "top", wrapText: true };
   });
   worksheet.columns.forEach((column, index) => {
-    column.width = index === 1 ? 44 : index === 7 || index === 8 ? 32 : 16;
+    column.width =
+      index === 2
+        ? 44
+        : index === 12 || index === 13
+          ? 32
+          : index === 11
+            ? 18
+            : index === 0 || index === 1 || index === 14 || index === 15
+              ? 14
+              : 16;
   });
   worksheet.autoFilter = {
     from: { row: 1, column: 1 },
-    to: { row: 1, column: TEMPLATE_HEADERS.length },
+    to: { row: 1, column: EXCEL_TEMPLATE_HEADERS.length },
   };
+}
+
+export function questionToExcelRow(question: Question): string[] {
+  return [
+    question.type === "single"
+      ? "单选"
+      : question.type === "multiple"
+        ? "多选"
+        : "大题",
+    question.section ?? "",
+    question.stem,
+    ...Array.from({ length: 8 }, (_, index) => question.options[index] ?? ""),
+    question.answer.join(question.type === "text" ? "\n" : ","),
+    question.hint ?? "",
+    question.explanation ?? "",
+    question.tags.join(","),
+    ["基础", "进阶", "挑战"][question.difficulty],
+  ];
 }
 
 export async function downloadExcelTemplate(): Promise<void> {
   const { default: ExcelJS } = await import("exceljs");
   const workbook = new ExcelJS.Workbook();
   const worksheet = workbook.addWorksheet("题库");
-  worksheet.addRow(TEMPLATE_HEADERS);
+  worksheet.addRow(EXCEL_TEMPLATE_HEADERS);
   worksheet.addRow([
     "单选",
+    "示例章节",
     "示例：栈遵循什么原则？",
     "先进先出",
     "后进先出",
     "随机访问",
     "按优先级访问",
+    "",
+    "",
+    "",
+    "",
     "B",
     "回忆栈的插入和删除发生在哪一端。",
     "栈只允许在同一端插入和删除，因此后进先出。",
@@ -69,11 +106,16 @@ export async function downloadExcelTemplate(): Promise<void> {
   ]);
   worksheet.addRow([
     "多选",
+    "示例章节",
     "示例：以下哪些是线性结构？",
     "链表",
     "二叉树",
     "队列",
     "图",
+    "",
+    "",
+    "",
+    "",
     "A,C",
     "线性结构可以排成一条有序序列。",
     "链表和队列属于线性结构。",
@@ -82,7 +124,12 @@ export async function downloadExcelTemplate(): Promise<void> {
   ]);
   worksheet.addRow([
     "大题",
+    "示例章节",
     "示例：简述进程和线程的区别。",
+    "",
+    "",
+    "",
+    "",
     "",
     "",
     "",
@@ -119,7 +166,7 @@ export async function downloadWordTemplate(): Promise<void> {
           new Paragraph({
             children: [
               new TextRun({
-                text: "每题以序号开头。选择题使用 A-D 选项，答案写字母；大题答案作为参考答案。",
+            text: "每题以序号开头。选择题可使用 A-H 选项，答案写字母；大题答案作为参考答案。",
                 italics: true,
               }),
             ],
@@ -159,26 +206,10 @@ export async function exportBankToExcel(bank: QuestionBank): Promise<void> {
   const { default: ExcelJS } = await import("exceljs");
   const workbook = new ExcelJS.Workbook();
   const worksheet = workbook.addWorksheet("题库");
-  worksheet.addRow(TEMPLATE_HEADERS);
+  worksheet.addRow(EXCEL_TEMPLATE_HEADERS);
 
   bank.questions.forEach((question) => {
-    worksheet.addRow([
-      question.type === "single"
-        ? "单选"
-        : question.type === "multiple"
-          ? "多选"
-          : "大题",
-      question.stem,
-      question.options[0] ?? "",
-      question.options[1] ?? "",
-      question.options[2] ?? "",
-      question.options[3] ?? "",
-      question.answer.join(question.type === "text" ? "\n" : ","),
-      question.hint ?? "",
-      question.explanation ?? "",
-      question.tags.join(","),
-      ["基础", "进阶", "挑战"][question.difficulty],
-    ]);
+    worksheet.addRow(questionToExcelRow(question));
   });
 
   styleWorksheet(worksheet);

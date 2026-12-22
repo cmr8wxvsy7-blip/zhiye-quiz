@@ -15,13 +15,14 @@ export const PRACTICE_SCOPE_LABEL: Record<PracticeScope, string> = {
   all: "全部题目",
   choice: "选择题",
   text: "填空 / 大题",
+  custom: "筛选题目",
 };
 
 export function matchesPracticeScope(
   question: Question,
   scope: PracticeScope,
 ): boolean {
-  if (scope === "all") return true;
+  if (scope === "all" || scope === "custom") return true;
   if (scope === "choice") {
     return question.type === "single" || question.type === "multiple";
   }

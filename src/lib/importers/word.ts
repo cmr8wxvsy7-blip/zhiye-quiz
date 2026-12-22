@@ -7,7 +7,7 @@ import {
 
 const QUESTION_START = /^\s*(?:第\s*)?\d+\s*(?:[.、．题]|$)/;
 const FIELD_LINE =
-  /^\s*(?:题型|类型|答案|参考答案|提示|解析|答案解析|难度|标签)\s*[:：]/i;
+  /^\s*(?:题型|类型|章节|单元|答案|参考答案|提示|解析|答案解析|难度|标签)\s*[:：]/i;
 
 function isQuestionStart(line: string): boolean {
   return QUESTION_START.test(line) || /^\s*(?:题目|题干)\s*[:：]/.test(line);
@@ -71,6 +71,7 @@ function parseBlock(lines: string[]): Omit<Question, "id"> | null {
     "解析",
     "explanation",
   ]);
+  const section = extractLabeledValue(text, ["章节", "单元", "chapter", "section"]);
   const tags = extractLabeledValue(text, ["标签", "知识点", "tags"]);
   const difficulty = extractLabeledValue(text, ["难度", "difficulty", "level"]);
 
@@ -85,6 +86,7 @@ function parseBlock(lines: string[]): Omit<Question, "id"> | null {
     answer,
     hint,
     explanation,
+    section,
     tags,
     difficulty,
   };

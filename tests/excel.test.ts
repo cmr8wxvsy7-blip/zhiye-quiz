@@ -7,6 +7,7 @@ describe("Excel 导入", () => {
     const sheet = workbook.addWorksheet("题库");
     sheet.addRow([
       "类型",
+      "章节",
       "题目",
       "选项A",
       "选项B",
@@ -20,6 +21,7 @@ describe("Excel 导入", () => {
     ]);
     sheet.addRow([
       "单选",
+      "第一章",
       "栈遵循什么原则？",
       "先进先出",
       "后进先出",
@@ -33,6 +35,7 @@ describe("Excel 导入", () => {
     ]);
     sheet.addRow([
       "多选",
+      "第一章",
       "以下哪些是线性结构？",
       "链表",
       "二叉树",
@@ -50,6 +53,7 @@ describe("Excel 导入", () => {
     expect(result.questions).toHaveLength(2);
     expect(result.issues).toHaveLength(0);
     expect(result.questions[0].answer).toEqual(["B"]);
+    expect(result.questions[0].section).toBe("第一章");
     expect(result.questions[1].type).toBe("multiple");
   });
 });

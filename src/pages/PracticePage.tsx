@@ -1,3 +1,4 @@
+import { getNavigation, swipeStep } from "../lib/navigation";
 import {
   ArrowLeft,
   ArrowRight,
@@ -5,8 +6,9 @@ import {
   CheckCircle2,
   CircleHelp,
   Lightbulb,
-  RotateCw,
+  LayoutGrid,
   Sparkles,
+  Star,
   X,
   XCircle,
 } from "lucide-react";
@@ -15,7 +17,7 @@ import {
   motion,
   useReducedMotion,
 } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   getDirectAnswer,
   getDifficultyLabel,
@@ -33,14 +35,15 @@ import { TypeBadge } from "../components/TypeBadge";
 interface PracticePageProps {
   bank: QuestionBank;
   initialSession: PracticeSnapshot;
+  favorites: string[];
+  onToggleFavorite: (id: string) => void;
   onSessionChange: (session: PracticeSnapshot) => void;
+  origin: "home" | "library";
   onExit: () => void;
   onFinish: (session: PracticeSnapshot) => void;
   onQuestionResult: (
     questionId: string,
     score: number,
-    correct: boolean,
-    partial: boolean,
     usedHint: boolean,
   ) => void;
 }
@@ -61,7 +64,10 @@ function withUpdatedSession(
 export function PracticePage({
   bank,
   initialSession,
+  favorites,
+  onToggleFavorite,
   onSessionChange,
+  origin,
   onExit,
   onFinish,
   onQuestionResult,
@@ -75,6 +81,7 @@ export function PracticePage({
     () => new Map(bank.questions.map((question) => [question.id, question])),
     [bank.questions],
   );
+  const favorite = favorites.includes(session.order[session.index]);
   const currentQuestion = questionMap.get(session.order[session.index]);
   const submitted = currentQuestion
     ? Boolean(session.submitted[currentQuestion.id])
@@ -88,7 +95,15 @@ export function PracticePage({
   const hintStage = currentQuestion
     ? (session.hintStage[currentQuestion.id] ?? 0)
     : 0;
-  const progress = Math.round(((session.index + 1) / session.order.length) * 100);
+  const sheet = useRef<HTMLDialogElement>(null);
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const [direction, setDirection] = useState(1);
+  const { states, done, next } = useMemo(
+    () => getNavigation(session, questionMap), [session, questionMap],
+  );
+  const progress = Math.round(done / session.order.length * 100);
+  const returningHome = origin === "home";
+  const backLabel = returningHome ? "首页" : "题库";
   const answerState = currentQuestion
     ? gradeQuestion(currentQuestion, selected, manualScore)
     : { correct: false, partial: false, score: 0 };
@@ -103,6 +118,13 @@ export function PracticePage({
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
+      if (sheet.current?.open || event.altKey || event.metaKey || event.ctrlKey ||
+          event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) return;
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        if (!event.repeat) jump(session.index + (event.key === "ArrowLeft" ? -1 : 1));
+        return;
+      }
       if (!currentQuestion || submitted) return;
       if (event.key >= "1" && event.key <= "4") {
         const index = Number(event.key) - 1;
@@ -175,13 +197,12 @@ export function PracticePage({
     onQuestionResult(
       question.id,
       result.score,
-      result.correct,
-      result.partial,
       hintStage > 0,
     );
   }
 
   function markText(score: number) {
+    if (manualScore !== undefined) return;
     const result = gradeQuestion(question, selected, score);
     commitSession({
       ...session,
@@ -195,8 +216,6 @@ export function PracticePage({
     onQuestionResult(
       question.id,
       result.score,
-      result.correct,
-      result.partial,
       hintStage > 0,
     );
   }
@@ -209,25 +228,27 @@ export function PracticePage({
     });
   }
 
+  function jump(index: number) {
+    if (index < 0 || index >= session.order.length || index === session.index) return;
+    setDirection(index > session.index ? 1 : -1);
+    setAnswerFlash(null);
+    document.querySelector(".app-main")?.scrollTo(0, 0);
+    commitSession(withUpdatedSession(session, { index }));
+  }
+
   function goNext() {
     if (!canMoveNext) return;
-    if (session.index >= session.order.length - 1) {
-      onFinish(session);
-      return;
-    }
-    commitSession(
-      withUpdatedSession(session, {
-        index: session.index + 1,
-      }),
-    );
+    if (next === -1) onFinish(session);
+    else jump(next);
   }
 
   const enterMotion = reduceMotion
     ? {}
     : {
-        initial: { opacity: 0, y: 10 },
-        animate: { opacity: 1, y: 0 },
-        exit: { opacity: 0, y: -6 },
+        initial: { opacity: 0, x: 38 * direction, scale: 0.98 },
+        animate: { opacity: 1, x: 0, scale: 1 },
+        exit: "leave",
+        variants: { leave: (sign: number) => ({ opacity: 0, x: -28 * sign, scale: 0.98, transition: { duration: 0.13 } }) },
         transition: {
           duration: 0.28,
           ease: [0.22, 1, 0.36, 1] as const,
@@ -243,12 +264,12 @@ export function PracticePage({
     >
       <header className="practice-header">
         <button
-          aria-label="返回题库"
+          aria-label={`返回${backLabel}`}
           className="practice-back"
           onClick={onExit}
         >
           <ArrowLeft size={17} strokeWidth={1.9} />
-          <span>题库</span>
+          <span>{backLabel}</span>
         </button>
         <div className="practice-context">
           <strong>{bank.title}</strong>
@@ -256,10 +277,35 @@ export function PracticePage({
             {MODE_LABEL[session.mode]} · {PRACTICE_SCOPE_LABEL[session.scope]}
           </span>
         </div>
-        <span className="practice-step-pill">
-          {session.index + 1} / {session.order.length}
-        </span>
+        <button className="practice-step-pill" aria-haspopup="dialog"
+          aria-label={`打开答题卡，第 ${session.index + 1} 题，共 ${session.order.length} 题`}
+          onClick={() => {
+            sheet.current?.showModal();
+            sheet.current?.querySelector('[aria-current="step"]')?.scrollIntoView({ block: "nearest" });
+          }}>
+          <LayoutGrid size={14} /> {session.index + 1} / {session.order.length}
+        </button>
       </header>
+      <dialog ref={sheet} className="answer-map" aria-labelledby="map-title"
+        onClick={event => { if (event.target === event.currentTarget) sheet.current?.close(); }}>
+        <div>
+          <header>
+            <h2 id="map-title">答题卡</h2>
+            <button aria-label="关闭答题卡" onClick={() => sheet.current?.close()}><X size={18} /></button>
+          </header>
+          <p>已完成 {done} / {states.length} · 左右滑动切题</p>
+          <div className="map-grid">
+            {states.map((state, i) => (
+              <button key={session.order[i]} data-state={state}
+                aria-current={session.index === i ? "step" : undefined}
+                aria-label={`第 ${i + 1} 题，${state}`}
+                onClick={() => { sheet.current?.close(); jump(i); }}>
+                {i + 1}
+              </button>
+            ))}
+          </div>
+        </div>
+      </dialog>
 
       <div className="practice-progress" aria-label={`练习进度 ${progress}%`}>
         <motion.span
@@ -268,14 +314,39 @@ export function PracticePage({
         />
       </div>
 
-      <div className="practice-layout">
-        <AnimatePresence mode="wait" initial={false}>
+      <div className="practice-layout"
+        onTouchStart={event => {
+          const point = event.touches[0];
+          touch.current = event.touches.length === 1 && point.clientX > 22 &&
+            point.clientX < window.innerWidth - 22 && !(event.target instanceof HTMLTextAreaElement)
+            ? { x: point.clientX, y: point.clientY } : null;
+        }}
+        onTouchCancel={() => { touch.current = null; }}
+        onTouchEnd={event => {
+          const start = touch.current;
+          touch.current = null;
+          if (!start || window.getSelection()?.toString()) return;
+          const point = event.changedTouches[0];
+          jump(session.index + swipeStep(point.clientX - start.x, point.clientY - start.y));
+        }}
+      >
+        <AnimatePresence mode="wait" initial={false} custom={direction}>
           <motion.section
             className="question-sheet"
+            data-feedback={answerFlash}
+            layoutId={reduceMotion || !returningHome ? undefined : "study-surface"}
             key={currentQuestion.id}
             {...enterMotion}
           >
             <div className="question-meta">
+              <button
+                className="practice-star"
+                aria-label={favorite ? "取消收藏本题" : "收藏本题"}
+                aria-pressed={favorite}
+                onClick={() => onToggleFavorite(currentQuestion.id)}
+              >
+                <Star size={19} fill={favorite ? "currentColor" : "none"} />
+              </button>
               <span className="question-number">第 {session.index + 1} 题</span>
               <div>
                 <TypeBadge type={currentQuestion.type} />
@@ -496,9 +567,7 @@ export function PracticePage({
                   disabled={!canMoveNext}
                   onClick={goNext}
                 >
-                  {session.index === session.order.length - 1
-                    ? "完成练习"
-                    : "下一题"}
+                  {!canMoveNext ? "请先自评" : next === -1 ? "完成练习" : next === session.index + 1 ? "下一题" : `补答第 ${next + 1} 题`}
                   <ArrowRight size={17} strokeWidth={2} />
                 </button>
               )}
@@ -506,30 +575,15 @@ export function PracticePage({
           </motion.section>
         </AnimatePresence>
 
-        <motion.aside
-          className={`hint-panel ${hintStage > 0 ? "is-open" : ""}`}
-          initial={{ opacity: 0, x: 8 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-        >
-          <div className="hint-heading">
-            <span className="hint-icon">
-              <Lightbulb size={20} strokeWidth={1.7} />
-            </span>
-            <div>
-              <p>答案提示</p>
-              <small>{hintStage === 0 ? "需要时直接显示" : "答案已显示"}</small>
-            </div>
-          </div>
-
+        <aside className="answer-help" key={currentQuestion.id}>
           {hintStage === 0 ? (
-            <div className="hint-empty">
-              <p>先独立作答。需要时点击按钮，直接查看本题答案。</p>
-              <button className="hint-button" onClick={revealHint}>
-                <Sparkles size={16} strokeWidth={1.9} />
-                显示答案
+            !submitted && (
+              <button className="reveal-answer" onClick={revealHint}
+                title="查看答案会记录一次提示">
+                <Lightbulb size={15} strokeWidth={1.7} />
+                查看答案
               </button>
-            </div>
+            )
           ) : (
             <motion.div
               className="direct-answer"
@@ -548,11 +602,7 @@ export function PracticePage({
             </motion.div>
           )}
 
-          <div className="hint-footnote">
-            <RotateCw size={14} strokeWidth={1.8} />
-            提交本题时会记录提示使用
-          </div>
-        </motion.aside>
+        </aside>
       </div>
 
       <AnimatePresence>

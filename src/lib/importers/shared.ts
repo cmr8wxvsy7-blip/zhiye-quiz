@@ -12,6 +12,7 @@ export interface QuestionFields {
   answer?: string;
   hint?: string;
   explanation?: string;
+  section?: string;
   tags?: string;
   difficulty?: string;
 }
@@ -77,6 +78,7 @@ export function buildQuestion(fields: QuestionFields): ParsedQuestion {
       answer: type === "text" ? [answerText] : letters,
       hint: fields.hint?.trim() || undefined,
       explanation: fields.explanation?.trim() || undefined,
+      section: fields.section?.trim() || undefined,
       tags: (fields.tags ?? "")
         .split(/[,，、;；]/)
         .map((tag) => tag.trim())
@@ -88,7 +90,7 @@ export function buildQuestion(fields: QuestionFields): ParsedQuestion {
 
 export function extractLabeledValue(text: string, labels: string[]): string {
   const pattern = new RegExp(
-    `(?:^|\\n)\\s*(?:${labels.join("|")})\\s*[:：]\\s*([\\s\\S]*?)(?=\\n\\s*(?:题型|类型|答案|参考答案|提示|解析|答案解析|难度|标签)\\s*[:：]|$)`,
+    `(?:^|\\n)\\s*(?:${labels.join("|")})\\s*[:：]\\s*([\\s\\S]*?)(?=\\n\\s*(?:题型|类型|章节|答案|参考答案|提示|解析|答案解析|难度|标签)\\s*[:：]|$)`,
     "i",
   );
   return text.match(pattern)?.[1]?.trim() ?? "";

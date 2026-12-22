@@ -8,6 +8,7 @@ type SemanticField =
   | "answer"
   | "hint"
   | "explanation"
+  | "section"
   | "tags"
   | "difficulty";
 
@@ -17,6 +18,7 @@ const HEADER_ALIASES: Record<SemanticField, string[]> = {
   answer: ["答案", "正确答案", "answer", "correctanswer"],
   hint: ["提示", "提示语", "hint"],
   explanation: ["解析", "答案解析", "解释", "explanation"],
+  section: ["章节", "单元", "chapter", "section"],
   tags: ["标签", "分类", "知识点", "tags", "category"],
   difficulty: ["难度", "difficulty", "level"],
 };
@@ -137,6 +139,7 @@ export async function parseExcel(buffer: ArrayBuffer): Promise<ImportResult> {
       explanation: fields.explanation
         ? getCellText(row, fields.explanation)
         : undefined,
+      section: fields.section ? getCellText(row, fields.section) : undefined,
       tags: fields.tags ? getCellText(row, fields.tags) : undefined,
       difficulty: fields.difficulty
         ? getCellText(row, fields.difficulty)

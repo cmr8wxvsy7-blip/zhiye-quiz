@@ -98,6 +98,7 @@ export function createSeedData(): AppData {
     progress: {
       [bank.id]: {
         questionStats: {},
+        favoriteQuestionIds: [],
         updatedAt: now,
       },
     },

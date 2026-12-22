@@ -60,5 +60,6 @@ describe("题库规则", () => {
     expect(matchesPracticeScope(textQuestion, "choice")).toBe(false);
     expect(matchesPracticeScope(textQuestion, "text")).toBe(true);
     expect(matchesPracticeScope(textQuestion, "all")).toBe(true);
+    expect(matchesPracticeScope(textQuestion, "custom")).toBe(true);
   });
 });

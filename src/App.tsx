@@ -1,5 +1,10 @@
+import { Recovery } from "./components/Recovery";
+import { logAnswer } from "./lib/learning";
+import { StudyPage } from "./pages/StudyPage";
+import { errorsFor, saveExam, examResult } from "./lib/study";
+import { flushSync } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AppShell, type AppView } from "./components/AppShell";
 import { createId } from "./lib/id";
 import {
@@ -8,9 +13,10 @@ import {
   PRACTICE_SCOPE_LABEL,
   shuffle,
 } from "./lib/questions";
-import { loadAppData, saveAppData } from "./lib/storage";
+import { loadAppData, saveAppData, replaceData } from "./lib/storage";
 import { downloadJsonBackup, exportBankToExcel } from "./lib/template";
 import type {
+  StudyTool,
   AppData,
   AttemptRecord,
   PracticeMode,
@@ -21,11 +27,17 @@ import type {
 } from "./types";
 import { HomePage } from "./pages/HomePage";
 import { ImportPage } from "./pages/ImportPage";
+import { LibraryPage } from "./pages/LibraryPage";
 import { PracticePage } from "./pages/PracticePage";
 import { SummaryPage } from "./pages/SummaryPage";
 
 export default function App() {
   const [data, setData] = useState<AppData | null>(null);
+  const latest = useRef<AppData | null>(null);
+  const restoring = useRef(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [study, setStudy] = useState<{tool: StudyTool; scope: PracticeScope}>({tool:"read",scope:"all"});
+  const [origin, setOrigin] = useState<"home" | "library">("home");
   const [view, setView] = useState<AppView>("home");
   const [lastAttempt, setLastAttempt] = useState<AttemptRecord | null>(null);
   const [notice, setNotice] = useState("");
@@ -36,7 +48,14 @@ export default function App() {
   );
 
   useEffect(() => {
-    void loadAppData().then(setData);
+    let alive = true;
+    void loadAppData().then(value => {
+      if (alive) {
+        latest.current = value;
+        setData(value);
+      }
+    }).catch(() => { if (alive) setLoadFailed(true); });
+    return () => { alive = false; };
   }, []);
 
   useEffect(() => {
@@ -70,7 +89,20 @@ export default function App() {
   function toggleTheme() {
     const next = theme === "dark" ? "light" : "dark";
     localStorage.setItem("zhiye-theme", next);
-    setTheme(next);
+    if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setTheme(next);
+      return;
+    }
+    const rect = document.querySelector(".toolbar-icon")?.getBoundingClientRect();
+    const x = rect ? rect.x + rect.width / 2 : innerWidth / 2;
+    const y = rect ? rect.y + rect.height / 2 : 40;
+    const transition = document.startViewTransition(() => flushSync(() => setTheme(next)));
+    transition.ready.then(() => {
+      document.documentElement.animate(
+        { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(150vmax at ${x}px ${y}px)`] },
+        { duration: 540, easing: "cubic-bezier(.4,0,.15,1)", pseudoElement: "::view-transition-new(root)" },
+      );
+    }).catch(() => { /* A second theme change superseded this transition. */ });
   }
 
   const activeBank = useMemo(
@@ -81,17 +113,38 @@ export default function App() {
     [data],
   );
 
-  function updateData(
-    updater: (current: AppData) => AppData,
-    persist = true,
-  ) {
-    setData((current) => {
-      if (!current) return current;
-      const next = updater(current);
-      if (persist) void saveAppData(next);
-      return next;
-    });
+  function updateData(updater: (current: AppData) => AppData) {
+    if (!latest.current || restoring.current) return;
+    const next = updater(latest.current);
+    latest.current = next;
+    setData(next);
+    void saveAppData(next).catch(() => setNotice("保存失败，请检查存储空间并立即导出备份。"));
   }
+
+  // A running paper keeps its original deadline even when another page is open.
+  useEffect(() => {
+    if (!data) return;
+    const deadlines = data.banks.flatMap(bank => {
+      const exam = data.progress[bank.id]?.exam;
+      return exam && exam.submittedAt === undefined ? [exam.deadline] : [];
+    });
+    if (!deadlines.length) return;
+    const check = () => {
+      const now = Date.now();
+      if (!deadlines.some(time => time <= now)) return;
+      updateData(current => current.banks.reduce((state, bank) => {
+        const exam = state.progress[bank.id]?.exam;
+        return exam && exam.submittedAt === undefined && exam.deadline <= now
+          ? saveExam(state, bank, { ...exam, submittedAt: exam.deadline }) : state;
+      }, current));
+    };
+    const timer = window.setTimeout(check, Math.max(0, Math.min(...deadlines) - Date.now()));
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [data]);
 
   function startPractice(
     bankId: string,
@@ -107,9 +160,7 @@ export default function App() {
     );
     if (mode === "mistakes") {
       const stats = data.progress[bank.id]?.questionStats ?? {};
-      available = available.filter(
-        (question) => stats[question.id]?.lastResult !== "correct",
-      );
+      available = errorsFor(available, stats);
     }
 
     if (available.length === 0) {
@@ -140,6 +191,7 @@ export default function App() {
       activeBankId: bank.id,
       session,
     }));
+    setOrigin(view === "library" ? "library" : "home");
     setView("practice");
   }
 
@@ -153,14 +205,68 @@ export default function App() {
       setNotice("原练习题库已不存在，请重新开始。");
       return;
     }
+    setOrigin(view === "library" ? "library" : "home");
     setView("practice");
+  }
+
+  function startFilteredPractice(questionIds: string[], random = false) {
+    if (!data || !activeBank) return;
+    const allowed = new Set(activeBank.questions.map((question) => question.id));
+    const order = questionIds.filter((id) => allowed.has(id));
+    if (order.length === 0) {
+      setNotice("当前筛选结果没有可练习的题目。");
+      return;
+    }
+    const session: PracticeSnapshot = {
+      bankId: activeBank.id,
+      mode: random ? "random" : "sequence",
+      scope: "custom",
+      order: random ? shuffle(order).slice(0, 10) : order,
+      index: 0,
+      answers: {},
+      textAnswers: {},
+      manualScores: {},
+      submitted: {},
+      hintStage: {},
+      startedAt: new Date().toISOString(),
+    };
+    updateData((current) => ({
+      ...current,
+      activeBankId: activeBank.id,
+      session,
+    }));
+    setOrigin(view === "library" ? "library" : "home");
+    setView("practice");
+  }
+
+  function toggleFavorite(questionId: string, bankId = activeBank?.id) {
+    if (!bankId) return;
+    updateData((current) => {
+      const bankProgress = current.progress[bankId] ?? {
+        questionStats: {},
+        favoriteQuestionIds: [],
+        updatedAt: new Date().toISOString(),
+      };
+      const favorites = new Set(bankProgress.favoriteQuestionIds ?? []);
+      if (favorites.has(questionId)) favorites.delete(questionId);
+      else favorites.add(questionId);
+      return {
+        ...current,
+        progress: {
+          ...current.progress,
+          [bankId]: {
+            ...bankProgress,
+            favoriteQuestionIds: [...favorites],
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      };
+    });
   }
 
   function recordQuestionResult(
     questionId: string,
     score: number,
-    correct: boolean,
-    partial: boolean,
     usedHint: boolean,
   ) {
     if (!data?.session) return;
@@ -170,32 +276,17 @@ export default function App() {
         questionStats: {},
         updatedAt: new Date().toISOString(),
       };
-      const previous = bankProgress.questionStats[questionId] ?? {
-        correct: 0,
-        wrong: 0,
-        hinted: 0,
-        lastResult: "wrong" as const,
-        updatedAt: new Date().toISOString(),
-      };
-      const nextResult = correct ? "correct" : partial ? "partial" : "wrong";
+      const questionStats = { ...bankProgress.questionStats };
+      const daily = { ...bankProgress.daily };
+      const now = new Date();
+      logAnswer(questionStats, daily, questionId, score, usedHint, now);
       return {
         ...current,
         progress: {
           ...current.progress,
           [bankId]: {
-            ...bankProgress,
-            lastQuestionId: questionId,
-            updatedAt: new Date().toISOString(),
-            questionStats: {
-              ...bankProgress.questionStats,
-              [questionId]: {
-                correct: previous.correct + (correct ? 1 : 0),
-                wrong: previous.wrong + (score === 0 ? 1 : 0),
-                hinted: previous.hinted + (usedHint ? 1 : 0),
-                lastResult: nextResult,
-                updatedAt: new Date().toISOString(),
-              },
-            },
+            ...bankProgress, questionStats, daily,
+            lastQuestionId: questionId, updatedAt: now.toISOString(),
           },
         },
       };
@@ -273,17 +364,66 @@ export default function App() {
       banks: [bank, ...current.banks],
       progress: {
         ...current.progress,
-        [bank.id]: { questionStats: {}, updatedAt: now },
+        [bank.id]: {
+          questionStats: {},
+          favoriteQuestionIds: [],
+          updatedAt: now,
+        },
       },
     }));
     setNotice(`已导入 ${questions.length} 道题。`);
     setView("home");
   }
 
-  function restoreBackup(restored: AppData) {
-    updateData(() => restored);
-    setView("home");
-    setNotice("备份已恢复。");
+  function saveQuestions(changes: Question[]) {
+    if (!activeBank) return;
+    const bankId = activeBank.id;
+    const edits = new Map(changes.map(q => [q.id, q]));
+    updateData(current => {
+      const progress = current.progress[bankId];
+      const exam = progress?.exam;
+      const now = new Date().toISOString();
+      const banks = current.banks.map(bank => {
+        if (bank.id !== bankId) return bank;
+        const known = new Set(bank.questions.map(q => q.id));
+        return { ...bank, updatedAt: now, questions: [
+          ...changes.filter(q => !known.has(q.id)),
+          ...bank.questions.map(q => edits.get(q.id) ?? q),
+        ] };
+      });
+      if (!exam || exam.snapshot || !exam.order.some(id => edits.has(id))) return { ...current, banks };
+      const ids = new Set(exam.order);
+      const snapshot = activeBank.questions.filter(q => ids.has(q.id));
+      return { ...current, banks, progress: { ...current.progress,
+        [bankId]: { ...progress, exam: { ...exam, snapshot } },
+      } };
+    });
+    setNotice(`已保存 ${changes.length} 道题`);
+  }
+
+  function createBank() {
+    const title = window.prompt("新题库名称")?.trim();
+    if (!title) return;
+    const now = new Date().toISOString();
+    const bank: QuestionBank = { id: createId("bank"), title, description: "", questions: [], createdAt: now, updatedAt: now };
+    updateData(current => ({ ...current, banks: [bank,...current.banks], activeBankId: bank.id,
+      progress: { ...current.progress, [bank.id]: { questionStats: {}, updatedAt: now } } }));
+  }
+
+  async function restoreBackup(restored: AppData) {
+    if (restoring.current) return;
+    restoring.current = true;
+    try {
+      const value = await replaceData(restored, latest.current);
+      latest.current = value;
+      setData(value);
+      setLoadFailed(false);
+      setStudy({ tool: "read", scope: "all" });
+      setView("home");
+      setNotice("备份已恢复。");
+    } finally {
+      restoring.current = false;
+    }
   }
 
   function deleteBank(bankId: string) {
@@ -310,6 +450,7 @@ export default function App() {
     });
   }
 
+  if (loadFailed) return <Recovery restore={restoreBackup}/>;
   if (!data) {
     return (
       <div className="app-loading">
@@ -319,6 +460,11 @@ export default function App() {
     );
   }
 
+  const paper = activeBank && data.progress[activeBank.id]?.exam;
+  const lockedIds = new Set([
+    ...(data.session?.bankId === activeBank?.id ? data.session?.order ?? [] : []),
+    ...(activeBank && paper && !examResult(paper,activeBank) ? paper.order : []),
+  ]);
   const sessionBank = data.session
     ? data.banks.find((bank) => bank.id === data.session?.bankId)
     : null;
@@ -329,10 +475,21 @@ export default function App() {
         view={view}
         onNavigate={setView}
       >
-        <AnimatePresence mode="wait">
+        <AnimatePresence mode="popLayout">
+          <motion.div key={view} className="scene" exit={{ opacity: 0 }} transition={{ duration: 0.16 }}>
+          {view === "study" && activeBank && (
+            <StudyPage bank={activeBank} progress={data.progress[activeBank.id]}
+              tool={study.tool} scope={study.scope} back={() => setView("home")}
+              save={exam => updateData(current => saveExam(current, activeBank, exam))}
+              practice={ids => {
+                if (data.session && !window.confirm("开始本轮练习将替换未完成的普通练习。是否继续？")) return;
+                startFilteredPractice(ids);
+              }} />
+          )}
           {view === "home" && (
             <HomePage
               activeBank={activeBank}
+              initialScope={study.scope}
               data={data}
               key="home"
               onBackup={() => downloadJsonBackup(data)}
@@ -343,6 +500,7 @@ export default function App() {
               onSelectBank={(bankId) =>
                 updateData((current) => ({ ...current, activeBankId: bankId }))
               }
+              onTool={(tool, scope) => { setStudy({tool, scope}); setView("study"); }}
               onStart={(mode, scope) => {
                 if (activeBank) startPractice(activeBank.id, mode, scope);
               }}
@@ -359,12 +517,34 @@ export default function App() {
               onRestore={restoreBackup}
             />
           )}
+          {view === "library" && (
+            <LibraryPage
+              bank={activeBank}
+              banks={data.banks}
+              key={`library-${activeBank?.id ?? "empty"}`}
+              onOpenImport={() => setView("import")}
+              onPractice={startFilteredPractice}
+              onCreateBank={createBank}
+              onSave={saveQuestions}
+              lockedIds={lockedIds}
+              onSelectBank={(bankId) =>
+                updateData((current) => ({ ...current, activeBankId: bankId }))
+              }
+              onToggleFavorite={toggleFavorite}
+              progress={
+                activeBank ? data.progress[activeBank.id] : undefined
+              }
+            />
+          )}
           {view === "practice" && data.session && sessionBank && (
             <PracticePage
               bank={sessionBank}
               initialSession={data.session}
+              favorites={data.progress[sessionBank.id]?.favoriteQuestionIds ?? []}
+              onToggleFavorite={(id) => toggleFavorite(id, sessionBank.id)}
               key={`practice-${data.session.bankId}`}
-              onExit={() => setView("home")}
+              origin={origin}
+              onExit={() => setView(origin)}
               onFinish={finishPractice}
               onQuestionResult={recordQuestionResult}
               onSessionChange={(session) =>
@@ -393,6 +573,7 @@ export default function App() {
               }
             />
           )}
+          </motion.div>
         </AnimatePresence>
       </AppShell>
 

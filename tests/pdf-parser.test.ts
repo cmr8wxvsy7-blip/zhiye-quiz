@@ -28,6 +28,7 @@ A.选项甲 B.选项乙 C.选项丙
 `);
 
     expect(result.questions).toHaveLength(3);
+    expect(result.questions[0].section).toBe("导论");
     expect(result.questions[0].type).toBe("single");
     expect(result.questions[0].answer).toEqual(["A"]);
     expect(result.questions[1].type).toBe("multiple");

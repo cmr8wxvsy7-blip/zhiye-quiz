@@ -325,6 +325,7 @@ export function parsePdfText(text: string): ImportResult {
         tags: chapter.title,
       });
       if (built.question) {
+        built.question.section = chapter.title;
         questions.push(built.question);
       } else if (built.issue) {
         issues.push({

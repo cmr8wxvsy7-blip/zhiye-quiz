@@ -1,3 +1,5 @@
+import { reviewQueue } from "../lib/learning";
+import { Counter } from "../components/Counter";
 import {
   ArrowRight,
   BookOpen,
@@ -5,7 +7,10 @@ import {
   Database,
   Download,
   FileUp,
-  Lightbulb,
+  BookMarked,
+  ChartNoAxesColumn,
+  Timer,
+  ListRestart,
   MoonStar,
   RotateCcw,
   SunMedium,
@@ -14,6 +19,7 @@ import {
 import { motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 import type {
+  StudyTool,
   AppData,
   PracticeMode,
   PracticeScope,
@@ -23,6 +29,8 @@ import type {
 interface HomePageProps {
   data: AppData;
   activeBank: QuestionBank | null;
+  initialScope: PracticeScope;
+  onTool: (tool: StudyTool, scope: PracticeScope) => void;
   onStart: (mode: PracticeMode, scope: PracticeScope) => void;
   onResume: () => void;
   onSelectBank: (bankId: string) => void;
@@ -41,7 +49,7 @@ function getBankStats(data: AppData, bank: QuestionBank) {
   const correct = values.reduce((sum, item) => sum + item.correct, 0);
   const wrong = values.reduce((sum, item) => sum + item.wrong, 0);
   const hinted = values.reduce((sum, item) => sum + item.hinted, 0);
-  const attempts = correct + wrong;
+  const attempts = correct + wrong + values.reduce((sum,item) => sum + (item.partial ?? 0),0);
 
   return {
     answered,
@@ -69,6 +77,8 @@ function todayLabel(): string {
 export function HomePage({
   data,
   activeBank,
+  initialScope,
+  onTool,
   onStart,
   onResume,
   onSelectBank,
@@ -79,8 +89,8 @@ export function HomePage({
   onToggleTheme,
   theme,
 }: HomePageProps) {
-  const [scope, setScope] = useState<PracticeScope>("all");
-  const reduceMotion = useReducedMotion();
+  const reduced = useReducedMotion();
+  const [scope, setScope] = useState<PracticeScope>(initialScope);
   const stats = activeBank ? getBankStats(data, activeBank) : null;
   const canResume =
     data.session && (!activeBank || data.session.bankId === activeBank.id);
@@ -112,7 +122,6 @@ export function HomePage({
             <span>{todayLabel()}</span>
           </p>
           <h1>今日练习</h1>
-          <p className="page-lead">继续当前题库，或者开始一轮新的练习。</p>
         </div>
         <div className="home-actions">
           <button
@@ -137,8 +146,9 @@ export function HomePage({
       </header>
 
       {activeBank && stats ? (
-        <section className="study-card" aria-labelledby="study-title">
+        <motion.section layoutId={reduced ? undefined : "study-surface"} className="study-card" aria-labelledby="study-title">
           <motion.div
+            key={activeBank.id}
             className="study-card-copy"
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
@@ -146,7 +156,7 @@ export function HomePage({
           >
             <div className="study-label">
               <BookOpen size={16} strokeWidth={1.8} />
-              继续学习
+              当前题库
             </div>
             <h2 id="study-title">{activeBank.title}</h2>
             <p>
@@ -156,12 +166,33 @@ export function HomePage({
               <span>·</span>
               提示 {stats.hinted} 次
             </p>
+            <div className="study-meter">
+              <div className="orbit" aria-label={`练习进度 ${completed}%`}>
+                <svg viewBox="0 0 100 100" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="ice" x1="0" y1="0" x2="1" y2="1">
+                      <stop stopColor="#56dbca" />
+                      <stop offset=".52" stopColor="#4787fb" />
+                      <stop offset="1" stopColor="#8c65ed" />
+                    </linearGradient>
+                  </defs>
+                  <circle cx="50" cy="50" r="44" />
+                  <motion.circle cx="50" cy="50" r="44" stroke={completed ? "url(#ice)" : "none"}
+                    initial={{ pathLength: 0 }} animate={{ pathLength: completed / 100 }}
+                    transition={{ duration: reduced ? 0 : 0.95, ease: [0.22, 1, 0.36, 1] }} />
+                </svg>
+                <strong><Counter value={completed} />%</strong>
+                <small>练习进度</small>
+              </div>
+              <div><strong>{stats.answered ? <><Counter value={stats.accuracy} />%</> : "—"}</strong>正确率</div>
+              <div><strong><Counter value={stats.wrongCount} /></strong>待巩固</div>
+            </div>
             <div className="scope-picker" aria-label="练习范围">
               {(
                 [
                   ["all", "全部"],
                   ["choice", "选择题"],
-                  ["text", "填空 / 大题"],
+                  ["text", "填空与大题"],
                 ] as const
               ).map(([value, label]) => (
                 <button
@@ -170,6 +201,7 @@ export function HomePage({
                   key={value}
                   onClick={() => setScope(value)}
                 >
+                  {scope === value && <motion.span className="scope-glass" layoutId="scope-glass" />}
                   {label}
                 </button>
               ))}
@@ -185,7 +217,7 @@ export function HomePage({
                   className="primary-button"
                   onClick={() => onStart("sequence", scope)}
                 >
-                  开始{startLabel}
+                  {scope === "all" ? "开始练习" : "开始" + startLabel}
                   <ArrowRight size={16} strokeWidth={2} />
                 </button>
               )}
@@ -198,42 +230,7 @@ export function HomePage({
               </button>
             </div>
           </motion.div>
-
-          <div className="study-progress">
-            <div className="progress-ring">
-              <svg aria-hidden="true" viewBox="0 0 116 116">
-                <circle className="progress-ring-track" cx="58" cy="58" r="48" />
-                <motion.circle
-                  className="progress-ring-value"
-                  cx="58"
-                  cy="58"
-                  r="48"
-                  initial={{ pathLength: 0 }}
-                  animate={{ pathLength: completed / 100 }}
-                  transition={{
-                    duration: reduceMotion ? 0 : 0.75,
-                    delay: 0.12,
-                    ease: [0.22, 1, 0.36, 1],
-                  }}
-                />
-              </svg>
-              <div>
-                <strong>{completed}</strong>
-                <span>%</span>
-              </div>
-            </div>
-            <div className="study-stats">
-              <div>
-                <strong>{stats.accuracy}%</strong>
-                <span>正确率</span>
-              </div>
-              <div>
-                <strong>{stats.wrongCount}</strong>
-                <span>待巩固</span>
-              </div>
-            </div>
-          </div>
-        </section>
+        </motion.section>
       ) : (
         <section className="empty-band">
           <Database size={26} strokeWidth={1.5} />
@@ -246,22 +243,24 @@ export function HomePage({
         </section>
       )}
 
-      {activeBank && stats && stats.wrongCount > 0 && (
-        <button
-          className="review-row"
-          onClick={() => onStart("mistakes", scope)}
-        >
-          <span className="review-row-icon">
-            <Lightbulb size={18} strokeWidth={1.8} />
-          </span>
-          <span>
-            <strong>复习待巩固题目</strong>
-            <small>{stats.wrongCount} 道题需要再看一遍</small>
-          </span>
-          <ArrowRight size={17} strokeWidth={1.8} />
-        </button>
+      {activeBank && (
+        <nav className="study-launch" aria-label="学习模式">
+          <button onClick={() => onTool("read", scope)}><BookMarked size={18}/>背题</button>
+          <button onClick={() => onTool("exam", scope)}><Timer size={18}/>
+            {data.progress[activeBank.id]?.exam && !data.progress[activeBank.id].exam?.submittedAt ? "继续考试" : "模拟考试"}
+          </button>
+          <button onClick={() => onTool("errors", scope)}><ListRestart size={18}/>错题本</button>
+        </nav>
       )}
 
+      {activeBank && (
+        <button className="learning-entry" onClick={() => onTool("learning",scope)}>
+          <ChartNoAxesColumn size={18} />
+          <span>学习统计</span>
+          <span>今日复习 {reviewQueue(activeBank.questions,data.progress[activeBank.id]).length} 题</span>
+          <ArrowRight size={15} />
+        </button>
+      )}
       <section className="bank-section" aria-labelledby="bank-title">
         <div className="section-heading">
           <h2 id="bank-title">题库</h2>

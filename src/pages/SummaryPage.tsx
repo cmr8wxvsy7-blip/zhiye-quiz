@@ -1,3 +1,4 @@
+import { Counter } from "../components/Counter";
 import {
   ArrowRight,
   CheckCircle2,
@@ -51,6 +52,18 @@ export function SummaryPage({
           </p>
 
           <div className="score-visual">
+            {!reduceMotion && percentage >= 60 && (
+              <div className="sparkles" aria-hidden="true">
+                {Array.from({ length: 24 }, (_, i) => {
+                  const angle = i * Math.PI / 12;
+                  const radius = 98 + (i % 4) * 12;
+                  return <motion.i key={i} initial={{ opacity: 0 }}
+                    animate={{ opacity: [0, 1, 0], x: Math.cos(angle) * radius,
+                      y: Math.sin(angle) * radius, rotate: i * 73 }}
+                    transition={{ duration: 1, delay: 0.32 + i % 3 * 0.06, ease: "easeOut" }} />;
+                })}
+              </div>
+            )}
             <svg aria-hidden="true" viewBox="0 0 180 180">
               <circle className="score-track" cx="90" cy="90" r="74" />
               <motion.circle
@@ -68,7 +81,7 @@ export function SummaryPage({
               />
             </svg>
             <div className="score-copy">
-              <strong>{percentage}</strong>
+              <strong><Counter value={percentage} /></strong>
               <span>% 掌握</span>
             </div>
           </div>

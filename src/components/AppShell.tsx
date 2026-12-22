@@ -1,26 +1,28 @@
-import { FileUp, House } from "lucide-react";
+import { FileUp, House, LibraryBig } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import type { ReactNode } from "react";
+import { useLayoutEffect, type ReactNode } from "react";
 
-export type AppView = "home" | "import" | "practice" | "summary";
+export type AppView = "home" | "library" | "import" | "practice" | "summary" | "study";
 
 interface AppShellProps {
   view: AppView;
-  onNavigate: (view: "home" | "import") => void;
+  onNavigate: (view: "home" | "library" | "import") => void;
   children: ReactNode;
 }
 
 const NAV_ITEMS = [
   { view: "home" as const, label: "今日", icon: House },
+  { view: "library" as const, label: "题库", icon: LibraryBig },
   { view: "import" as const, label: "导入", icon: FileUp },
 ];
 
 export function AppShell({ view, onNavigate, children }: AppShellProps) {
+  useLayoutEffect(() => { document.querySelector(".app-main")?.scrollTo(0, 0); }, [view]);
   const reduceMotion = useReducedMotion();
 
   return (
     <div
-      className={`app-shell ${view === "practice" ? "app-shell--practice" : ""}`}
+      className={`app-shell ${view === "practice" || view === "study" ? "app-shell--practice" : ""}`}
     >
       <div className="ambient-canvas" aria-hidden="true">
         <motion.span

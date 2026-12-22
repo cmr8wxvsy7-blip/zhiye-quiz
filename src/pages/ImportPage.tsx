@@ -1,3 +1,5 @@
+import { parseBackup } from "../lib/backup";
+import { readPrevious } from "../lib/storage";
 import {
   AlertCircle,
   ArrowLeft,
@@ -27,7 +29,7 @@ interface ImportPageProps {
   existingQuestions: Question[];
   onBack: () => void;
   onImport: (title: string, questions: Question[]) => void;
-  onRestore: (data: AppData) => void;
+  onRestore: (data: AppData) => Promise<void>;
 }
 
 type ImportTab = "excel" | "word" | "pdf";
@@ -84,25 +86,17 @@ export function ImportPage({
     }
   }
 
-  async function handleBackup(file: File | undefined) {
-    if (!file) return;
+  const [backupError, setBackupError] = useState("");
+  async function handleBackup(file?: File) {
+    setBackupError("");
     try {
-      const parsed = JSON.parse(await file.text()) as AppData;
-      if (
-        parsed.version !== 1 ||
-        !Array.isArray(parsed.banks) ||
-        !Array.isArray(parsed.attempts)
-      ) {
-        throw new Error("这不是有效的 Cerces 备份文件。");
+      const parsed = file ? parseBackup(await file.text()) : await readPrevious();
+      if (!parsed) throw new Error("没有可用的恢复前快照。");
+      if (window.confirm(`将恢复 ${parsed.banks.length} 个题库，替换本机数据并保留当前快照。是否继续？`)) {
+        await onRestore(parsed);
       }
-      const confirmed = window.confirm(
-        "恢复备份会覆盖当前浏览器中的题库和练习进度。是否继续？",
-      );
-      if (confirmed) onRestore(parsed);
     } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : "备份文件无法读取。",
-      );
+      setBackupError(reason instanceof Error ? reason.message : "恢复失败，请检查文件和存储空间。");
     }
   }
 
@@ -406,7 +400,8 @@ export function ImportPage({
           <>
             <p>
               必需列：<code>题目</code>、<code>答案</code>。建议加入{" "}
-              <code>类型</code>、<code>选项A-D</code>、<code>提示</code>、
+              <code>类型</code>、<code>章节</code>、<code>选项A-H</code>、
+              <code>提示</code>、
               <code>解析</code>、<code>标签</code>、<code>难度</code>。
             </p>
             <button
@@ -463,7 +458,11 @@ B. 后进先出
           accept=".json,application/json"
           hidden
           type="file"
-          onChange={(event) => void handleBackup(event.target.files?.[0])}
+          onChange={event => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void handleBackup(file);
+          }}
         />
         <button
           className="secondary-button"
@@ -472,6 +471,8 @@ B. 后进先出
           <FileUp size={16} strokeWidth={1.9} />
           选择备份文件
         </button>
+        <button className="secondary-button" onClick={() => void handleBackup()}>恢复上次快照</button>
+        {backupError && <p role="alert" className="error-banner">{backupError}</p>}
       </section>
     </motion.div>
   );

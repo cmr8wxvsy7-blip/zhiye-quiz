@@ -73,7 +73,7 @@ export function PracticePage({
   onQuestionResult,
 }: PracticePageProps) {
   const [session, setSession] = useState(initialSession);
-  const [answerFlash, setAnswerFlash] = useState<"correct" | "wrong" | null>(
+  const [answerFlash, setAnswerFlash] = useState<"correct" | "wrong" | "partial" | null>(
     null,
   );
   const reduceMotion = useReducedMotion();
@@ -112,7 +112,7 @@ export function PracticePage({
 
   useEffect(() => {
     if (!answerFlash) return;
-    const timeout = window.setTimeout(() => setAnswerFlash(null), 700);
+    const timeout = window.setTimeout(() => setAnswerFlash(null), 510);
     return () => window.clearTimeout(timeout);
   }, [answerFlash]);
 
@@ -193,7 +193,7 @@ export function PracticePage({
       ...session,
       submitted: { ...session.submitted, [question.id]: true },
     });
-    setAnswerFlash(result.correct ? "correct" : "wrong");
+    setAnswerFlash(result.correct ? "correct" : result.partial ? "partial" : "wrong");
     onQuestionResult(
       question.id,
       result.score,
@@ -212,7 +212,7 @@ export function PracticePage({
         [question.id]: score,
       },
     });
-    setAnswerFlash(result.correct ? "correct" : "wrong");
+    setAnswerFlash(result.correct ? "correct" : result.partial ? "partial" : "wrong");
     onQuestionResult(
       question.id,
       result.score,
@@ -610,16 +610,24 @@ export function PracticePage({
           <motion.div
             aria-hidden="true"
             className={`answer-flash answer-flash--${answerFlash}`}
-            initial={{ opacity: 0, scale: 0.8 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 1.16 }}
-            transition={{ duration: reduceMotion ? 0 : 0.18 }}
+            key={answerFlash}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reduceMotion ? 0 : 0.1 }}
           >
-            {answerFlash === "correct" ? (
-              <Check size={38} strokeWidth={1.8} />
-            ) : (
-              <X size={38} strokeWidth={1.8} />
-            )}
+            <svg viewBox="0 0 60 60" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+              {answerFlash === "correct" ? (
+                <path pathLength="1" d="M15 30.5 25.5 41 45 20" />
+              ) : answerFlash === "partial" ? (
+                <path pathLength="1" d="M18 30H42" />
+              ) : (
+                <>
+                  <path pathLength="1" d="M19 19 41 41" />
+                  <path pathLength="1" d="M41 19 19 41" />
+                </>
+              )}
+            </svg>
           </motion.div>
         )}
       </AnimatePresence>

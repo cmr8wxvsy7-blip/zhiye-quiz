@@ -603,45 +603,25 @@ textarea:focus-visible {
   padding: 10px 10px 10px 12px;
 }
 
-.bank-cover {
-  position: relative;
-  display: grid;
-  width: 34px;
-  height: 44px;
-  overflow: hidden;
-  color: #f5f8ff;
-  background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.24), transparent 45%),
-    linear-gradient(160deg, #5d7ed2, #232d4d);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
-  place-items: center;
+/* Keep the pointer target stationary while the character hops. */
+.bank-main:has(.bank-face) { grid-template-columns: 44px minmax(0,1fr) auto; gap: 9px; }
+.bank-face { position: relative; display: inline-grid; width: 44px; height: 44px; place-items: center; }
+.face-shadow { position: absolute; bottom: 1%; width: 64%; height: 10%; border-radius: 50%; background: #44598b28; filter: blur(1px); pointer-events: none; }
+.bank-face svg { position: relative; width: 100%; height: 100%; overflow: visible; pointer-events: none; transform-origin: 50% 90%; }
+.face-eyes, .face-expression { transform-origin: 50px 50px; }
+@media (prefers-reduced-motion: no-preference) {
+  .face-gaze { transform: translate(var(--look-x,0),var(--look-y,0)); transition: transform .13s ease-out; }
+  .face-eyes { animation: face-blink 4.3s var(--blink-delay) infinite; }
+  .bank-face:not(:hover) .face-gaze { animation: face-glance 6s var(--blink-delay) infinite; }
 }
-
-.bank-cover--1 {
-  background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.22), transparent 45%),
-    linear-gradient(160deg, #8f78d6, #3e315f);
+@keyframes face-glance {
+  0%, 26%, 52%, 100% { transform: translate(0,0); }
+  30%, 42% { transform: translate(5px,-3px); }
+  46% { transform: translate(-3px,-1px); }
 }
-
-.bank-cover--2 {
-  background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.2), transparent 45%),
-    linear-gradient(160deg, #58bda5, #193b36);
-}
-
-.bank-cover > span {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.bank-cover > small {
-  position: absolute;
-  right: 4px;
-  bottom: 3px;
-  color: rgba(255, 255, 255, 0.5);
-  font-size: 6.5px;
+@keyframes face-blink {
+  0%,42%,46%,91%,95%,100% { transform: scaleY(1); }
+  44%,93% { transform: scaleY(.08); }
 }
 
 .bank-copy strong {
@@ -1552,27 +1532,35 @@ textarea:focus-visible {
 }
 
 .answer-flash {
-  top: 50%;
-  left: 50%;
-  width: 64px;
-  height: 64px;
-  margin-top: -32px;
-  margin-left: -32px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow:
-    0 18px 44px rgba(0, 0, 0, 0.3),
-    0 0 0 8px rgba(255, 255, 255, 0.04);
+  position: fixed;
+  z-index: 100;
+  pointer-events: none;
+  inset: 50% auto auto 50%;
+  transform: none;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  border-radius: 50%;
+  color: white;
+  background: #10a67a;
+  border: 0;
+  box-shadow: none;
 }
-
-.answer-flash--correct {
-  color: #06110d;
-  background: #68e6ad;
+.answer-flash--wrong { background: #f35761; }
+.answer-flash--partial { background: #e69a1e; }
+.answer-flash svg { width: 100%; height: 100%; display: block; }
+.answer-flash path { stroke-width: 5.8; stroke-dasharray: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .answer-flash { animation: feedback-pop .35s cubic-bezier(.22,.8,.3,1); }
+  .answer-flash--wrong { animation: feedback-shake .34s ease-out; }
+  .answer-flash--partial { animation: none; }
+  .answer-flash path { animation: feedback-draw .22s .07s ease-out both; }
+  .answer-flash--wrong path { animation-duration: .14s; }
+  .answer-flash--wrong path + path { animation-delay: .18s; }
 }
-
-.answer-flash--wrong {
-  color: #18080b;
-  background: #ff7d8d;
-}
+@keyframes feedback-pop { 0% { scale: .68; } 55% { scale: 1.075; } 100% { scale: 1; } }
+@keyframes feedback-shake { 0% { scale: .88; } 29% { translate: -3px; } 53% { translate: 3px; } 78% { translate: -1px; } }
+@keyframes feedback-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 
 .summary-page {
   display: block;
@@ -2328,6 +2316,11 @@ html[data-theme="light"] .answer-panel.is-partial {
   background: rgba(214, 139, 31, 0.07);
   border-color: rgba(214, 139, 31, 0.15);
 }
+
+html[data-theme="light"] .answer-status { color: #36496d; }
+html[data-theme="light"] .is-correct .answer-status { color: #106b50; }
+html[data-theme="light"] .is-wrong .answer-status { color: #ab3447; }
+html[data-theme="light"] .is-partial .answer-status { color: #90530b; }
 
 html[data-theme="light"] .reference-answer p,
 html[data-theme="light"] .explanation p,
@@ -3348,13 +3341,11 @@ html[data-theme] .score-copy strong span { font: inherit; color: inherit; }
   .bank-section, .library-tools, .import-help, .summary-detail { animation: lift-in .55s .10s cubic-bezier(.2,.8,.2,1) backwards; }
   .selected-check svg path { stroke-dasharray: 32; animation: draw-check .32s ease-out; }
   .option-row.is-wrong { animation: nudge .32s ease-out; }
-  .question-sheet[data-feedback="correct"] .option-row.is-correct { animation: bloom .68s ease-out; }
   .practice-star[aria-pressed="true"] svg { animation: pop-star .4s ease-out; }
 }
 @keyframes lift-in { from { opacity: 0; translate: 0 14px; } }
 @keyframes draw-check { from { stroke-dashoffset: 32; } }
 @keyframes nudge { 25% { translate: -4px; } 55% { translate: 3px; } 80% { translate: -1px; } }
-@keyframes bloom { 40% { box-shadow: 0 0 0 5px #4cdea126, 0 0 24px #46cf922f; } }
 @keyframes pop-star { 45% { scale: 1.3; rotate: 10deg; } }
 html[data-theme] .summary-main { padding: 25px 20px 20px; text-align: center; border-radius: 28px; }
 .summary-layout { gap: 16px; padding-top: 22px; }

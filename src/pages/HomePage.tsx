@@ -1,3 +1,4 @@
+import { BankFace } from "../components/BankFace";
 import { reviewQueue } from "../lib/learning";
 import { Counter } from "../components/Counter";
 import {
@@ -283,10 +284,7 @@ export function HomePage({
                   className="bank-main"
                   onClick={() => onSelectBank(bank.id)}
                 >
-                  <span className={`bank-cover bank-cover--${index % 3}`}>
-                    <span>{bank.title.trim().charAt(0) || "题"}</span>
-                    <small>{bank.questions.length}</small>
-                  </span>
+                  <BankFace index={index}/>
                   <span className="bank-copy">
                     <strong>{bank.title}</strong>
                     <small>
